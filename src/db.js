@@ -1,0 +1,102 @@
+'use strict';
+const path = require('path');
+const fs = require('fs');
+const { DatabaseSync } = require('node:sqlite');
+
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
+const FILES_DIR = path.join(DATA_DIR, 'files');
+const SUBMISSIONS_DIR = path.join(DATA_DIR, 'submissions');
+for (const d of [DATA_DIR, FILES_DIR, SUBMISSIONS_DIR]) fs.mkdirSync(d, { recursive: true });
+
+const db = new DatabaseSync(path.join(DATA_DIR, 'modu.db'));
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+  CREATE TABLE IF NOT EXISTS templates (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    file_name TEXT NOT NULL,
+    file_mime TEXT NOT NULL,
+    file_path TEXT NOT NULL,
+    fields TEXT NOT NULL DEFAULT '[]',
+    settings TEXT NOT NULL DEFAULT '{}',
+    published INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS submissions (
+    id TEXT PRIMARY KEY,
+    template_id TEXT NOT NULL REFERENCES templates(id) ON DELETE CASCADE,
+    field_values TEXT NOT NULL DEFAULT '{}',
+    pdf_path TEXT NOT NULL,
+    ip TEXT,
+    user_agent TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_submissions_template ON submissions(template_id, created_at);
+`);
+
+const DEFAULT_SETTINGS = {
+  fontFamily: 'Noto Sans KR',
+  fontSize: 12,
+  color: '#111111',
+  description: '',
+  thankYou: '제출이 완료되었습니다. 감사합니다.',
+  allowDownload: true,
+};
+
+function rowToTemplate(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    title: r.title,
+    slug: r.slug,
+    fileName: r.file_name,
+    fileMime: r.file_mime,
+    filePath: r.file_path,
+    fields: JSON.parse(r.fields),
+    settings: { ...DEFAULT_SETTINGS, ...JSON.parse(r.settings) },
+    published: !!r.published,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    submissionCount: r.submission_count ?? undefined,
+  };
+}
+
+const q = {
+  listTemplates: db.prepare(`
+    SELECT t.*, (SELECT COUNT(*) FROM submissions s WHERE s.template_id = t.id) AS submission_count
+    FROM templates t ORDER BY t.updated_at DESC`),
+  getTemplate: db.prepare('SELECT * FROM templates WHERE id = ?'),
+  getTemplateBySlug: db.prepare('SELECT * FROM templates WHERE slug = ?'),
+  insertTemplate: db.prepare(`INSERT INTO templates
+    (id, title, slug, file_name, file_mime, file_path, fields, settings, published, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 0, ?, ?)`),
+  updateTemplate: db.prepare(`UPDATE templates SET title = ?, fields = ?, settings = ?, published = ?, updated_at = ? WHERE id = ?`),
+  updateTemplateFile: db.prepare(`UPDATE templates SET file_name = ?, file_mime = ?, file_path = ?, updated_at = ? WHERE id = ?`),
+  deleteTemplate: db.prepare('DELETE FROM templates WHERE id = ?'),
+  listSubmissions: db.prepare('SELECT * FROM submissions WHERE template_id = ? ORDER BY created_at DESC'),
+  getSubmission: db.prepare('SELECT * FROM submissions WHERE id = ?'),
+  insertSubmission: db.prepare(`INSERT INTO submissions (id, template_id, field_values, pdf_path, ip, user_agent, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`),
+  deleteSubmission: db.prepare('DELETE FROM submissions WHERE id = ?'),
+};
+
+function rowToSubmission(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    templateId: r.template_id,
+    values: JSON.parse(r.field_values),
+    pdfPath: r.pdf_path,
+    ip: r.ip,
+    userAgent: r.user_agent,
+    createdAt: r.created_at,
+  };
+}
+
+module.exports = {
+  db, q, DATA_DIR, FILES_DIR, SUBMISSIONS_DIR, DEFAULT_SETTINGS,
+  rowToTemplate, rowToSubmission,
+};

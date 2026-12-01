@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>제출 현황 · 모두의 서식</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/admin"><span class="logo">모</span>모두의 서식</a>
+  <div class="spacer"></div>
+  <a class="btn sm" id="editLink">서식 편집</a>
+</header>
+<main class="container" style="max-width:1280px">
+  <div class="page-head">
+    <h1 id="title">제출 현황</h1>
+    <a class="btn" id="csv">CSV 내려받기</a>
+  </div>
+  <p class="muted" id="summary"></p>
+  <div class="card table-wrap"><table class="grid" id="table"></table></div>
+</main>
+<script type="module" src="/static/js/submissions.js"></script>
+</body>
+</html>

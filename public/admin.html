@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>내 문서 · 모두의 서식</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/admin"><span class="logo">모</span>모두의 서식</a>
+  <div class="spacer"></div>
+  <span class="muted small" id="me"></span>
+  <button class="btn sm" id="logout">로그아웃</button>
+</header>
+<main class="container">
+  <div class="page-head">
+    <h1>내 문서</h1>
+    <button class="btn primary" id="new">＋ 새 문서 만들기</button>
+  </div>
+  <div id="list" class="tpl-grid"></div>
+  <div id="empty" class="card empty hidden">
+    <p style="font-size:40px;margin:0">📄</p>
+    <p><b>아직 만든 문서가 없습니다.</b></p>
+    <p>PDF나 이미지를 업로드하거나 구글 드라이브에서 불러와 서식을 만들어 보세요.</p>
+    <button class="btn primary" id="new2">＋ 새 문서 만들기</button>
+  </div>
+</main>
+<script type="module" src="/static/js/admin.js"></script>
+</body>
+</html>

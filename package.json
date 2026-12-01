@@ -1,0 +1,23 @@
+{
+  "name": "modu_template",
+  "version": "1.0.0",
+  "description": "관리자가 업로드한 PDF/이미지 위에 입력칸·서명칸을 드래그로 지정하고, 사용자가 링크로 접속해 작성·제출하는 웹앱",
+  "main": "server.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.22.3",
+    "multer": "^2.5.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

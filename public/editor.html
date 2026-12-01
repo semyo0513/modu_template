@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서식 편집 · 모두의 서식</title>
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<header class="topbar">
+  <a class="btn sm" href="/admin" title="목록으로">←</a>
+  <input type="text" class="title-input" id="title" aria-label="문서 제목">
+  <span class="save-state" id="saveState"></span>
+  <div class="spacer"></div>
+  <div class="zoom">
+    <button class="btn sm" id="zoomOut" title="축소">−</button>
+    <span class="small muted" id="zoomLabel" style="width:44px;text-align:center">100%</span>
+    <button class="btn sm" id="zoomIn" title="확대">＋</button>
+  </div>
+  <a class="btn sm" id="preview" target="_blank" rel="noopener">미리보기</a>
+  <a class="btn sm" id="subs">제출 현황</a>
+  <button class="btn sm" id="saveBtn">저장</button>
+  <button class="btn sm primary" id="publishBtn">배포하기</button>
+</header>
+<div class="editor">
+  <aside class="left">
+    <div class="section">
+      <div class="section-title">입력칸 추가</div>
+      <div class="tools" id="tools"></div>
+      <p class="muted small" style="margin:10px 0 0">도구를 고른 뒤 문서 위를 <b>드래그</b>해서 입력칸을 만드세요. 만든 칸은 끌어서 옮기고 모서리로 크기를 바꿀 수 있습니다.</p>
+    </div>
+    <div class="section">
+      <div class="section-title">입력칸 목록 <span id="fieldCount"></span></div>
+      <div class="field-list" id="fieldList"></div>
+    </div>
+  </aside>
+  <main class="canvas-area" id="area">
+    <div class="pages" id="pages"><div class="muted">문서를 불러오는 중…</div></div>
+  </main>
+  <aside class="right" id="props"></aside>
+</div>
+<script type="module" src="/static/js/editor.js"></script>
+</body>
+</html>
