@@ -2,6 +2,7 @@ services:
   - type: web
     name: modu-template
     runtime: node
+    region: singapore
     plan: starter
     buildCommand: npm ci --omit=optional
     startCommand: npm start
