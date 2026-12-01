@@ -1,11 +1,11 @@
 import {
   api, h, toast, modal, loadDocument, loadFontStylesheet, fieldStyle, cssFont,
-  drawFieldValue, ensureFont, formatDate, todayIso, debounce, FIELD_TYPES,
+  drawFieldValue, ensureFont, formatDate, todayIso, debounce, FIELD_TYPES, currentPath,
 } from './common.js';
 
 loadFontStylesheet();
 
-const slug = location.pathname.split('/').filter(Boolean).pop();
+const slug = currentPath().split('/').filter(Boolean).pop();
 const app = document.getElementById('app');
 const state = { form: null, doc: null, values: {}, k: 1, sigImages: {} };
 const pageEls = [];
@@ -393,7 +393,7 @@ function showDone(res) {
     h('div', { class: 'big' }, '✅'),
     h('h2', { style: { margin: '8px 0' } }, state.form.title),
     h('p', { style: { whiteSpace: 'pre-wrap' } }, state.form.settings.thankYou),
-    res.receiptUrl ? h('a', { class: 'btn primary', href: res.receiptUrl }, '작성한 문서 PDF 내려받기') : null)));
+    res.receiptUrl ? h('a', { class: 'btn primary', href: res.receiptUrl, download: `${state.form.title}.pdf`, target: '_blank', rel: 'noopener' }, '작성한 문서 PDF 내려받기') : null)));
   window.scrollTo(0, 0);
 }
 

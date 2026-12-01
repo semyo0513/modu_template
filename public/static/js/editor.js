@@ -1,11 +1,11 @@
 import {
   api, h, toast, modal, loadDocument, loadFontStylesheet, FONTS, FIELD_TYPES,
-  fieldStyle, cssFont, debounce, copyText, formatDate, todayIso,
+  fieldStyle, cssFont, debounce, copyText, formatDate, todayIso, currentPath, formUrl,
 } from './common.js';
 
 loadFontStylesheet();
 
-const templateId = location.pathname.split('/').pop();
+const templateId = currentPath().split('/').pop();
 const $ = (id) => document.getElementById(id);
 const pagesEl = $('pages');
 const areaEl = $('area');
@@ -41,7 +41,7 @@ async function init() {
   state.title = state.tpl.title;
   state.published = state.tpl.published;
   $('title').value = state.title;
-  $('preview').href = `/f/${state.tpl.slug}`;
+  $('preview').href = formUrl(state.tpl.slug);
   $('subs').href = `/admin/submissions/${state.tpl.id}`;
   document.title = `${state.title} · 서식 편집`;
   renderTools();
@@ -356,7 +356,7 @@ function renderProps() {
     h('div', { class: 'section' },
       h('div', { class: 'section-title' }, '선택한 입력칸'),
       h('label', { class: 'field' }, h('span', {}, '종류'), typeSel),
-      h('label', { class: 'field' }, h('span', {}, '항목 이름 (제출 현황·CSV 열 이름)'),
+      h('label', { class: 'field' }, h('span', {}, '항목 이름 (제출 현황·CSV·시트 열 이름)'),
         h('input', { type: 'text', name: 'label', value: f.label, maxlength: 100, oninput: (e) => upd({ label: e.target.value }) })),
       f.type === 'text' || f.type === 'textarea'
         ? h('label', { class: 'field' }, h('span', {}, '안내 문구 (입력 전 흐리게 표시)'),
@@ -403,7 +403,7 @@ function renderProps() {
 function renderDocSettings() {
   const s = state.settings;
   const upd = (patch) => { Object.assign(s, patch); markDirty(); renderBoxes(); };
-  const link = `${location.origin}/f/${state.tpl.slug}`;
+  const link = formUrl(state.tpl.slug);
   const fileInput = h('input', { type: 'file', accept: 'application/pdf,image/png,image/jpeg,image/webp', class: 'hidden', onchange: (e) => replaceFile(e.target.files[0]) });
 
   appendAll(propsEl, 
@@ -527,7 +527,7 @@ async function togglePublish() {
 }
 
 function showShare() {
-  const link = `${location.origin}/f/${state.tpl.slug}`;
+  const link = formUrl(state.tpl.slug);
   const input = h('input', { type: 'text', readonly: true, value: link, onclick: (e) => e.target.select() });
   modal({
     title: '🎉 배포되었습니다',

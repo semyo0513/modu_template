@@ -1,7 +1,25 @@
 // Shared helpers: API calls, document rendering (PDF / image), fonts, field text drawing.
-import * as pdfjsLib from '/vendor/pdfjs/build/pdf.min.mjs';
+// Runs both on the Node server and inside Google Apps Script, where window.__GAS__
+// (gas/adapter.js) replaces fetch-based calls, URLs and file loading.
+export const ENV = window.__GAS__ || null;
+const PDFJS_BASE = (ENV && ENV.pdfjsBase) || '/vendor/pdfjs/';
+let pdfjsPromise = null;
+function pdfjs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = import(PDFJS_BASE + 'build/pdf.min.mjs').then((lib) => {
+      lib.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'build/pdf.worker.min.mjs';
+      return lib;
+    });
+  }
+  return pdfjsPromise;
+}
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/build/pdf.worker.min.mjs';
+/** Path of the current page, e.g. /admin/edit/abc (GAS pages get it from the server). */
+export function currentPath() { return ENV ? ENV.path : location.pathname; }
+/** Navigate to an app path such as /admin or /admin/edit/abc. */
+export function go(path) { if (ENV) ENV.go(path); else location.href = path; }
+/** Public address of a published form. */
+export function formUrl(slug) { return ENV ? ENV.formUrl(slug) : `${location.origin}/f/${slug}`; }
 
 export const FONTS = [
   { family: 'Noto Sans KR', label: '본고딕 (Noto Sans KR)' },
@@ -38,6 +56,7 @@ export async function ensureFont(family, text = '가나다abc123', px = 16) {
 
 // ---------- API ----------
 export async function api(url, opts = {}) {
+  if (ENV) return ENV.api(url, opts);
   const init = { credentials: 'same-origin', ...opts, headers: { ...(opts.headers || {}) } };
   if (opts.json !== undefined) {
     init.body = JSON.stringify(opts.json);
@@ -50,7 +69,7 @@ export async function api(url, opts = {}) {
   if (ct.includes('application/json')) data = await res.json();
   if (!res.ok) {
     if (res.status === 401 && location.pathname.startsWith('/admin')) {
-      location.href = '/login?next=' + encodeURIComponent(location.pathname);
+      go('/login?next=' + encodeURIComponent(location.pathname));
     }
     throw new Error((data && data.error) || `요청 실패 (${res.status})`);
   }
@@ -122,13 +141,14 @@ export function todayIso() {
  */
 export async function loadDocument(url, mime) {
   if (mime === 'application/pdf') {
+    const pdfjsLib = await pdfjs();
     const pdf = await pdfjsLib.getDocument({
-      url,
-      cMapUrl: '/vendor/pdfjs/cmaps/',
+      ...(ENV ? { data: await ENV.bytes(url) } : { url }),
+      cMapUrl: PDFJS_BASE + 'cmaps/',
       cMapPacked: true,
-      standardFontDataUrl: '/vendor/pdfjs/standard_fonts/',
-      wasmUrl: '/vendor/pdfjs/wasm/',
-      iccUrl: '/vendor/pdfjs/iccs/',
+      standardFontDataUrl: PDFJS_BASE + 'standard_fonts/',
+      wasmUrl: PDFJS_BASE + 'wasm/',
+      iccUrl: PDFJS_BASE + 'iccs/',
       isEvalSupported: false,
       enableScripting: false,
       withCredentials: true,
@@ -161,7 +181,8 @@ export async function loadDocument(url, mime) {
     const im = new Image();
     im.onload = () => resolve(im);
     im.onerror = () => reject(new Error('이미지를 불러오지 못했습니다.'));
-    im.src = url;
+    if (ENV) ENV.bytes(url).then((b) => { im.src = URL.createObjectURL(new Blob([b], { type: mime })); }, reject);
+    else im.src = url;
   });
   return {
     kind: 'image',

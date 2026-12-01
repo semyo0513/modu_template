@@ -45,7 +45,8 @@ async function init() {
     h('div', { class: 'card' }, h('div', { class: 'card-body' },
       h('h2', {}, '알림 메일'),
       me.mailEnabled
-        ? h('p', { class: 'muted', style: { marginTop: 0 } }, '서버 메일 설정이 되어 있습니다. 아래 버튼으로 내 이메일에 테스트 메일을 보내 확인하세요.')
+        ? h('p', { class: 'muted', style: { marginTop: 0 } }, '메일 발송이 설정되어 있습니다. 아래 버튼으로 내 이메일에 테스트 메일을 보내 확인하세요.',
+          me.mailQuota != null ? h('br') : null, me.mailQuota != null ? `오늘 남은 발송 한도: ${me.mailQuota}명` : null)
         : h('div', { class: 'notice' }, '서버에 SMTP 설정이 없어 알림 메일이 발송되지 않습니다. 서버 관리자에게 SMTP_HOST 등 환경변수 설정을 요청하세요. (README 참고)'),
       h('button', {
         class: 'btn', disabled: !me.mailEnabled,

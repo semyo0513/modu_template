@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>관리자 로그인 · 모두의 서식</title>
+<!--INCLUDE:css-->
+</head>
+<body>
+<div class="login-wrap">
+  <form class="card login-card" id="form">
+    <div class="card-body">
+      <div class="brand"><span class="logo">모</span>모두의 서식</div>
+      <h1>관리자 로그인</h1>
+      <p class="muted" style="margin:0 0 20px">문서 서식을 만들고 배포하려면 로그인하세요.</p>
+      <label class="field"><span>아이디</span><input type="text" name="username" autocomplete="username" required autofocus></label>
+      <label class="field"><span>비밀번호</span><input type="password" name="password" autocomplete="current-password" required></label>
+      <div class="error-text" id="err"></div>
+      <button class="btn primary block lg" type="submit">로그인</button>
+    </div>
+  </form>
+</div>
+<!--INCLUDE:lib-->
+<script>
+(() => {
+
+const form = document.getElementById('form');
+const err = document.getElementById('err');
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  err.textContent = '';
+  const fd = new FormData(form);
+  try {
+    await api('/api/login', { method: 'POST', json: { username: fd.get('username'), password: fd.get('password') } });
+    const next = new URLSearchParams(location.search).get('next');
+    go(next && next.startsWith('/') && !next.startsWith('//') ? next : '/admin');
+  } catch (ex) {
+    err.textContent = ex.message;
+  }
+});
+
+})();
+</script>
+</body>
+</html>

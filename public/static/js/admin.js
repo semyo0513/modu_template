@@ -1,4 +1,4 @@
-import { api, h, toast, modal, loadDocument, copyText } from './common.js';
+import { api, h, toast, modal, loadDocument, copyText, go, formUrl } from './common.js';
 import { pickFromDrive } from './drive.js';
 import { setupNav } from './nav.js';
 
@@ -22,10 +22,10 @@ async function refresh() {
   for (const t of items) listEl.appendChild(card(t));
 }
 
-function shareUrl(t) { return `${location.origin}/f/${t.slug}`; }
+function shareUrl(t) { return formUrl(t.slug); }
 
 function card(t) {
-  const thumb = h('div', { class: 'thumb', title: '편집', onclick: () => { location.href = `/admin/edit/${t.id}`; } });
+  const thumb = h('div', { class: 'thumb', title: '편집', onclick: () => go(`/admin/edit/${t.id}`) });
   renderThumb(thumb, t);
   return h('div', { class: 'card tpl' },
     thumb,
@@ -88,8 +88,33 @@ function openNew() {
   const g = config.google || {};
   const pickerReady = g.clientId && g.apiKey;
   const linkInput = h('input', { type: 'url', placeholder: 'https://drive.google.com/file/d/…/view' });
+  // Apps Script version: browse the owner's Drive directly (super admins only)
+  const browse = config.driveBrowse ? (() => {
+    const q = h('input', { type: 'text', placeholder: '파일 이름으로 검색' });
+    const results = h('div', { class: 'field-list', style: { maxHeight: '220px', overflowY: 'auto', marginTop: '8px' } });
+    const search = async () => {
+      results.textContent = '검색 중…';
+      try {
+        const files = await api('/api/admin/drive/search?q=' + encodeURIComponent(q.value.trim()));
+        results.innerHTML = '';
+        if (!files.length) results.textContent = '찾은 파일이 없습니다.';
+        for (const f of files) {
+          results.appendChild(h('button', { onclick: () => importDrive({ fileId: f.id, title: titleInput.value }) },
+            h('span', {}, f.mimeType === 'application/pdf' ? '📄' : f.mimeType.startsWith('image/') ? '🖼' : '📝'),
+            h('span', { style: { flex: '1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, f.name),
+            h('span', { class: 'muted small' }, f.modified ? new Date(f.modified).toLocaleDateString('ko-KR') : '')));
+        }
+      } catch (e) { results.textContent = e.message; }
+    };
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+    return h('div', { style: { marginBottom: '18px' } },
+      h('div', { class: 'share-box' }, q, h('button', { class: 'btn', onclick: search }, '검색')),
+      results);
+  })() : null;
+
   const drivePane = h('div', { class: 'hidden' },
-    h('div', { style: { marginBottom: '18px' } },
+    browse,
+    browse ? null : h('div', { style: { marginBottom: '18px' } },
       h('button', {
         class: 'btn primary block', disabled: !pickerReady,
         onclick: async () => {
@@ -129,7 +154,7 @@ function openNew() {
     try {
       const t = await api('/api/admin/templates', { method: 'POST', body: fd });
       m.close();
-      location.href = `/admin/edit/${t.id}`;
+      go(`/admin/edit/${t.id}`);
     } catch (e) { status.textContent = ''; toast(e.message, true); }
   }
   async function importDrive(body) {
@@ -137,7 +162,7 @@ function openNew() {
     try {
       const t = await api('/api/admin/templates/import-drive', { method: 'POST', json: body });
       m.close();
-      location.href = `/admin/edit/${t.id}`;
+      go(`/admin/edit/${t.id}`);
     } catch (e) { status.textContent = ''; toast(e.message, true); }
   }
 }

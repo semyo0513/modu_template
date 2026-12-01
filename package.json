@@ -6,7 +6,9 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "start": "node --disable-warning=ExperimentalWarning server.js",
-    "dev": "node --disable-warning=ExperimentalWarning --watch server.js"
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "gas:build": "node gas/build.mjs",
+    "gas:dev": "node gas/dev/emulator.mjs"
   },
   "keywords": [],
   "author": "",
