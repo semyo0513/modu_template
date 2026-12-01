@@ -1,14 +1,17 @@
 import { api, h, toast, modal, loadDocument, copyText } from './common.js';
 import { pickFromDrive } from './drive.js';
+import { setupNav } from './nav.js';
 
 const listEl = document.getElementById('list');
 const emptyEl = document.getElementById('empty');
 let config = { google: {} };
+const state = { me: null };
 
 async function init() {
-  const [me, cfg] = await Promise.all([api('/api/me'), api('/api/config')]);
-  document.getElementById('me').textContent = me.username;
+  const [me, cfg] = await Promise.all([setupNav(), api('/api/config')]);
+  state.me = me;
   config = cfg;
+  if (me.role === 'super') document.querySelector('.page-head h1').textContent = '전체 문서';
   await refresh();
 }
 
@@ -30,7 +33,8 @@ function card(t) {
       h('h3', {}, t.title),
       h('div', { class: 'row', style: { flex: 'none', gap: '6px', justifyContent: 'flex-start' } },
         h('span', { class: 'badge' + (t.published ? ' on' : '') }, t.published ? '배포 중' : '미배포'),
-        h('span', { class: 'muted small' }, `입력칸 ${t.fields.length}개 · 제출 ${t.submissionCount || 0}건`))),
+        h('span', { class: 'muted small' }, `입력칸 ${t.fields.length}개 · 제출 ${t.submissionCount || 0}건`)),
+      state.me && state.me.role === 'super' ? h('div', { class: 'owner', style: { marginTop: '4px' } }, `담당: ${t.ownerId === state.me.id ? '나' : (t.ownerName || '없음')}`) : null),
     h('div', { class: 'actions' },
       h('a', { class: 'btn sm primary', href: `/admin/edit/${t.id}` }, '편집'),
       h('a', { class: 'btn sm', href: `/admin/submissions/${t.id}` }, '제출 현황'),
@@ -140,5 +144,4 @@ function openNew() {
 
 document.getElementById('new').onclick = openNew;
 document.getElementById('new2').onclick = openNew;
-document.getElementById('logout').onclick = async () => { await api('/api/logout', { method: 'POST' }); location.href = '/login'; };
 init().catch((e) => toast(e.message, true));

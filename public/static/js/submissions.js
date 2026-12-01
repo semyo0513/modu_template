@@ -1,4 +1,7 @@
 import { api, h, toast, copyText, FIELD_TYPES } from './common.js';
+import { setupNav } from './nav.js';
+
+setupNav();
 
 const id = location.pathname.split('/').pop();
 const table = document.getElementById('table');

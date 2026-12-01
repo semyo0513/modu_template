@@ -5,9 +5,10 @@ const express = require('express');
 const multer = require('multer');
 const { PDFDocument } = require('pdf-lib');
 
-const { q, FILES_DIR, SUBMISSIONS_DIR, DEFAULT_SETTINGS, rowToTemplate, rowToSubmission } = require('./src/db');
+const { db, q, FILES_DIR, SUBMISSIONS_DIR, DEFAULT_SETTINGS, rowToTemplate, rowToSubmission, rowToAdmin } = require('./src/db');
 const auth = require('./src/auth');
 const U = require('./src/util');
+const mailer = require('./src/mailer');
 
 const PORT = Number(process.env.PORT || 3000);
 const MAX_TEMPLATE_MB = Number(process.env.MAX_TEMPLATE_MB || 30);
@@ -57,6 +58,8 @@ app.get('/login', sendPage('login.html'));
 app.get('/admin', auth.requireAdmin, sendPage('admin.html'));
 app.get('/admin/edit/:id', auth.requireAdmin, sendPage('editor.html'));
 app.get('/admin/submissions/:id', auth.requireAdmin, sendPage('submissions.html'));
+app.get('/admin/users', auth.requireSuper, sendPage('users.html'));
+app.get('/admin/account', auth.requireAdmin, sendPage('account.html'));
 app.get('/f/:slug', sendPage('fill.html'));
 app.get('/healthz', (req, res) => res.json({ ok: true }));
 
@@ -82,13 +85,13 @@ function storeTemplateFile(buffer, originalName) {
   return { mime, fileName, name };
 }
 
-function createTemplate({ title, buffer, originalName }) {
+function createTemplate({ title, buffer, originalName, owner }) {
   const f = storeTemplateFile(buffer, originalName);
   const id = U.id();
   const t = U.now();
-  const settings = JSON.stringify(DEFAULT_SETTINGS);
+  const settings = JSON.stringify({ ...DEFAULT_SETTINGS, notifyEmails: owner && owner.email ? owner.email : '' });
   const cleanTitle = (title || originalName || '새 문서').replace(/\.(pdf|png|jpe?g|webp)$/i, '').slice(0, 200) || '새 문서';
-  q.insertTemplate.run(id, cleanTitle, U.slug(), f.name, f.mime, f.fileName, settings, t, t);
+  q.insertTemplate.run(id, cleanTitle, U.slug(), f.name, f.mime, f.fileName, settings, t, t, owner ? owner.id : null);
   return rowToTemplate(q.getTemplate.get(id));
 }
 
@@ -113,10 +116,15 @@ function sendTemplateFile(res, t) {
   res.sendFile(p);
 }
 
-function getTemplateOr404(id) {
-  const t = rowToTemplate(q.getTemplate.get(id));
-  if (!t) throw new HttpError(404, '문서를 찾을 수 없습니다.');
+/** Loads a template the given admin may manage (own templates; super admins: all). */
+function getTemplateOr404(id, admin) {
+  const t = rowToTemplate(q.getTemplate.get(String(id)));
+  if (!t || (admin.role !== 'super' && t.ownerId !== admin.id)) throw new HttpError(404, '문서를 찾을 수 없습니다.');
   return t;
+}
+function adminPublic(a) {
+  const { passwordVersion, ...rest } = a;
+  return rest;
 }
 
 // ---------- auth API ----------
@@ -124,19 +132,20 @@ app.post('/api/login', (req, res) => {
   const ip = req.ip;
   if (!auth.loginAllowed(ip)) return res.status(429).json({ error: '로그인 시도가 너무 많습니다. 15분 후 다시 시도하세요.' });
   const { username, password } = req.body || {};
-  if (!auth.checkCredentials(username || '', password || '')) {
+  const admin = auth.login(username, password);
+  if (!admin) {
     auth.loginFailed(ip);
     return res.status(401).json({ error: '아이디 또는 비밀번호가 올바르지 않습니다.' });
   }
   auth.loginSucceeded(ip);
-  res.setHeader('Set-Cookie', auth.createSessionCookie(username, isSecure(req)));
+  res.setHeader('Set-Cookie', auth.createSessionCookie(admin, isSecure(req)));
   res.json({ ok: true });
 });
 app.post('/api/logout', (req, res) => {
   res.setHeader('Set-Cookie', auth.clearSessionCookie());
   res.json({ ok: true });
 });
-app.get('/api/me', auth.requireAdmin, (req, res) => res.json({ username: req.admin }));
+app.get('/api/me', auth.requireAdmin, (req, res) => res.json({ ...adminPublic(req.admin), mailEnabled: mailer.enabled }));
 app.get('/api/config', auth.requireAdmin, (req, res) => res.json({
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID || '',
@@ -150,12 +159,13 @@ const admin = express.Router();
 admin.use(auth.requireAdmin);
 
 admin.get('/templates', (req, res) => {
-  res.json(q.listTemplates.all().map((r) => adminView(rowToTemplate(r))));
+  const rows = req.admin.role === 'super' && req.query.mine !== '1' ? q.listTemplates.all() : q.listTemplatesByOwner.all(req.admin.id);
+  res.json(rows.map((r) => adminView(rowToTemplate(r))));
 });
 
 admin.post('/templates', templateUpload.single('file'), (req, res) => {
   if (!req.file) throw new HttpError(400, '파일을 선택하세요.');
-  const t = createTemplate({ title: req.body.title, buffer: req.file.buffer, originalName: fixName(req.file.originalname) });
+  const t = createTemplate({ title: req.body.title, buffer: req.file.buffer, originalName: fixName(req.file.originalname), owner: req.admin });
   res.status(201).json(adminView(t));
 });
 
@@ -189,7 +199,7 @@ admin.post('/templates/import-drive', ah(async (req, res) => {
       throw new HttpError(400, '파일을 내려받지 못했습니다. 링크 공유가 "링크가 있는 모든 사용자"로 설정되어 있는지 확인하거나, "드라이브에서 선택"을 사용하세요.');
     }
   }
-  const t = createTemplate({ title, buffer, originalName: name });
+  const t = createTemplate({ title, buffer, originalName: name, owner: req.admin });
   res.status(201).json(adminView(t));
 }));
 
@@ -208,39 +218,44 @@ async function download(url, headers) {
   return buf;
 }
 
-admin.get('/templates/:id', (req, res) => res.json(adminView(getTemplateOr404(req.params.id))));
-admin.get('/templates/:id/file', (req, res) => sendTemplateFile(res, getTemplateOr404(req.params.id)));
+admin.get('/templates/:id', (req, res) => res.json(adminView(getTemplateOr404(req.params.id, req.admin))));
+admin.get('/templates/:id/file', (req, res) => sendTemplateFile(res, getTemplateOr404(req.params.id, req.admin)));
 
 admin.put('/templates/:id', (req, res) => {
-  const t = getTemplateOr404(req.params.id);
+  const t = getTemplateOr404(req.params.id, req.admin);
   const b = req.body || {};
   const title = typeof b.title === 'string' && b.title.trim() ? b.title.trim().slice(0, 200) : t.title;
   const fields = b.fields ? U.sanitizeFields(b.fields) : t.fields;
   const settings = b.settings ? U.sanitizeSettings(b.settings) : t.settings;
   const published = typeof b.published === 'boolean' ? b.published : t.published;
   q.updateTemplate.run(title, JSON.stringify(fields), JSON.stringify(settings), published ? 1 : 0, U.now(), t.id);
-  res.json(adminView(getTemplateOr404(t.id)));
+  if (b.ownerId && b.ownerId !== t.ownerId) {
+    if (req.admin.role !== 'super') throw new HttpError(403, '담당자 변경은 최고 관리자만 할 수 있습니다.');
+    if (!q.getAdmin.get(String(b.ownerId))) throw new HttpError(400, '없는 관리자입니다.');
+    q.setTemplateOwner.run(String(b.ownerId), t.id);
+  }
+  res.json(adminView(getTemplateOr404(t.id, req.admin)));
 });
 
 admin.put('/templates/:id/file', templateUpload.single('file'), (req, res) => {
-  const t = getTemplateOr404(req.params.id);
+  const t = getTemplateOr404(req.params.id, req.admin);
   if (!req.file) throw new HttpError(400, '파일을 선택하세요.');
   const f = storeTemplateFile(req.file.buffer, fixName(req.file.originalname));
   q.updateTemplateFile.run(f.name, f.mime, f.fileName, U.now(), t.id);
   fs.rm(path.join(FILES_DIR, path.basename(t.filePath)), { force: true }, () => {});
-  res.json(adminView(getTemplateOr404(t.id)));
+  res.json(adminView(getTemplateOr404(t.id, req.admin)));
 });
 
 admin.post('/templates/:id/duplicate', (req, res) => {
-  const t = getTemplateOr404(req.params.id);
+  const t = getTemplateOr404(req.params.id, req.admin);
   const buf = fs.readFileSync(path.join(FILES_DIR, path.basename(t.filePath)));
-  const copy = createTemplate({ title: `${t.title} (사본)`, buffer: buf, originalName: t.fileName });
+  const copy = createTemplate({ title: `${t.title} (사본)`, buffer: buf, originalName: t.fileName, owner: req.admin });
   q.updateTemplate.run(copy.title, JSON.stringify(t.fields), JSON.stringify(t.settings), 0, U.now(), copy.id);
-  res.status(201).json(adminView(getTemplateOr404(copy.id)));
+  res.status(201).json(adminView(getTemplateOr404(copy.id, req.admin)));
 });
 
 admin.delete('/templates/:id', (req, res) => {
-  const t = getTemplateOr404(req.params.id);
+  const t = getTemplateOr404(req.params.id, req.admin);
   for (const s of q.listSubmissions.all(t.id)) {
     fs.rm(path.join(SUBMISSIONS_DIR, path.basename(s.pdf_path)), { force: true }, () => {});
   }
@@ -251,13 +266,13 @@ admin.delete('/templates/:id', (req, res) => {
 
 // ---------- admin: submissions ----------
 admin.get('/templates/:id/submissions', (req, res) => {
-  const t = getTemplateOr404(req.params.id);
+  const t = getTemplateOr404(req.params.id, req.admin);
   const list = q.listSubmissions.all(t.id).map(rowToSubmission).map(({ pdfPath, ...s }) => s);
   res.json({ template: adminView(t), submissions: list });
 });
 
 admin.get('/templates/:id/submissions.csv', (req, res) => {
-  const t = getTemplateOr404(req.params.id);
+  const t = getTemplateOr404(req.params.id, req.admin);
   const cols = t.fields.filter((f) => f.type !== 'signature');
   const sigs = t.fields.filter((f) => f.type === 'signature');
   const header = ['제출일시', ...cols.map((f, i) => f.label || `${typeLabel(f.type)} ${i + 1}`), ...sigs.map((f, i) => `${f.label || `서명 ${i + 1}`}(서명여부)`)];
@@ -279,13 +294,14 @@ admin.get('/templates/:id/submissions.csv', (req, res) => {
 admin.get('/submissions/:id/pdf', (req, res) => {
   const s = rowToSubmission(q.getSubmission.get(req.params.id));
   if (!s) throw new HttpError(404, '제출본을 찾을 수 없습니다.');
-  const t = rowToTemplate(q.getTemplate.get(s.templateId));
+  const t = getTemplateOr404(s.templateId, req.admin);
   sendSubmissionPdf(res, s, t, req.query.download === '1');
 });
 
 admin.delete('/submissions/:id', (req, res) => {
   const s = rowToSubmission(q.getSubmission.get(req.params.id));
   if (!s) throw new HttpError(404, '제출본을 찾을 수 없습니다.');
+  getTemplateOr404(s.templateId, req.admin);
   q.deleteSubmission.run(s.id);
   fs.rm(path.join(SUBMISSIONS_DIR, path.basename(s.pdfPath)), { force: true }, () => {});
   res.json({ ok: true });
@@ -302,6 +318,79 @@ function sendSubmissionPdf(res, s, t, download) {
   res.sendFile(path.join(SUBMISSIONS_DIR, path.basename(s.pdfPath)));
 }
 
+// ---------- admin: my account ----------
+admin.put('/me', (req, res) => {
+  const b = req.body || {};
+  const name = typeof b.name === 'string' ? b.name.trim().slice(0, 60) : req.admin.name;
+  const email = typeof b.email === 'string' ? b.email.trim() : req.admin.email;
+  if (email && !mailer.parseEmails(email).length) throw new HttpError(400, '이메일 형식이 올바르지 않습니다.');
+  q.updateAdminProfile.run(name, email, req.admin.role, req.admin.id);
+  res.json(adminPublic(rowToAdmin(q.getAdmin.get(req.admin.id))));
+});
+admin.put('/me/password', (req, res) => {
+  const { current, next } = req.body || {};
+  const row = q.getAdmin.get(req.admin.id);
+  if (!auth.verifyPassword(current || '', row.password_hash)) throw new HttpError(400, '현재 비밀번호가 올바르지 않습니다.');
+  const err = auth.validatePassword(next);
+  if (err) throw new HttpError(400, err);
+  q.updateAdminPassword.run(auth.hashPassword(next), req.admin.id);
+  // the password version changed, so issue a fresh cookie for this browser (other sessions end)
+  res.setHeader('Set-Cookie', auth.createSessionCookie(rowToAdmin(q.getAdmin.get(req.admin.id)), isSecure(req)));
+  res.json({ ok: true });
+});
+admin.post('/mail-test', ah(async (req, res) => {
+  const to = mailer.parseEmails((req.body && req.body.to) || req.admin.email)[0];
+  if (!to) throw new HttpError(400, '받을 이메일 주소가 없습니다. 내 계정에서 이메일을 먼저 등록하세요.');
+  try { await mailer.sendTest(to); } catch (e) { throw new HttpError(400, '메일 발송 실패: ' + e.message); }
+  res.json({ ok: true, to });
+}));
+
+// ---------- admin: manage admins (super only) ----------
+const users = express.Router();
+users.use(auth.requireSuper);
+const reassignTemplates = db.prepare('UPDATE templates SET owner_id = ? WHERE owner_id = ?');
+users.get('/', (req, res) => res.json(q.listAdmins.all().map((r) => adminPublic(rowToAdmin(r)))));
+users.post('/', (req, res) => {
+  const b = req.body || {};
+  const username = String(b.username || '').trim();
+  let err = auth.validateUsername(username) || auth.validatePassword(b.password);
+  if (err) throw new HttpError(400, err);
+  if (q.getAdminByUsername.get(username)) throw new HttpError(409, '이미 있는 아이디입니다.');
+  const email = String(b.email || '').trim();
+  if (email && !mailer.parseEmails(email).length) throw new HttpError(400, '이메일 형식이 올바르지 않습니다.');
+  const role = auth.ROLES.includes(b.role) ? b.role : 'admin';
+  const id = U.id(9);
+  q.insertAdmin.run(id, username, String(b.name || '').trim().slice(0, 60), email, auth.hashPassword(b.password), role, U.now());
+  res.status(201).json(adminPublic(rowToAdmin(q.getAdmin.get(id))));
+});
+users.put('/:id', (req, res) => {
+  const a = rowToAdmin(q.getAdmin.get(req.params.id));
+  if (!a) throw new HttpError(404, '없는 관리자입니다.');
+  const b = req.body || {};
+  const role = auth.ROLES.includes(b.role) ? b.role : a.role;
+  if (a.role === 'super' && role !== 'super' && q.countSupers.get().n <= 1) throw new HttpError(400, '최고 관리자는 최소 1명 있어야 합니다.');
+  const email = typeof b.email === 'string' ? b.email.trim() : a.email;
+  if (email && !mailer.parseEmails(email).length) throw new HttpError(400, '이메일 형식이 올바르지 않습니다.');
+  q.updateAdminProfile.run(typeof b.name === 'string' ? b.name.trim().slice(0, 60) : a.name, email, role, a.id);
+  if (b.password) {
+    const err = auth.validatePassword(b.password);
+    if (err) throw new HttpError(400, err);
+    q.updateAdminPassword.run(auth.hashPassword(b.password), a.id);
+    if (a.id === req.admin.id) res.setHeader('Set-Cookie', auth.createSessionCookie(rowToAdmin(q.getAdmin.get(a.id)), isSecure(req)));
+  }
+  res.json(adminPublic(rowToAdmin(q.getAdmin.get(a.id))));
+});
+users.delete('/:id', (req, res) => {
+  const a = rowToAdmin(q.getAdmin.get(req.params.id));
+  if (!a) throw new HttpError(404, '없는 관리자입니다.');
+  if (a.id === req.admin.id) throw new HttpError(400, '자기 자신은 삭제할 수 없습니다.');
+  if (a.role === 'super' && q.countSupers.get().n <= 1) throw new HttpError(400, '최고 관리자는 최소 1명 있어야 합니다.');
+  // keep their documents and submissions: hand them over to the admin doing the deletion
+  reassignTemplates.run(req.admin.id, a.id);
+  q.deleteAdmin.run(a.id);
+  res.json({ ok: true });
+});
+app.use('/api/admin/users', users);
 app.use('/api/admin', admin);
 
 // ---------- public (form fillers) ----------
@@ -364,7 +453,25 @@ app.post('/api/f/:slug/submit', submissionUpload.array('pages', 200), ah(async (
   const sid = U.id();
   const pdfName = `${sid}.pdf`;
   fs.writeFileSync(path.join(SUBMISSIONS_DIR, pdfName), bytes);
-  q.insertSubmission.run(sid, t.id, JSON.stringify(values), pdfName, req.ip, String(req.headers['user-agent'] || '').slice(0, 300), U.now());
+  const createdAt = U.now();
+  q.insertSubmission.run(sid, t.id, JSON.stringify(values), pdfName, req.ip, String(req.headers['user-agent'] || '').slice(0, 300), createdAt);
+
+  // e-mail notification (fire-and-forget; never blocks or fails the submission)
+  const to = mailer.parseEmails(t.settings.notifyEmails);
+  if (mailer.enabled && to.length) {
+    const base = (process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const rows = t.fields.map((f, i) => ({
+      label: f.label || `${typeLabel(f.type)} ${i + 1}`,
+      value: f.type === 'signature' ? (values[f.id] ? '서명함' : '-') : f.type === 'checkbox' ? (values[f.id] ? '✔' : '-') : (values[f.id] || '-'),
+    }));
+    const attach = t.settings.notifyAttachPdf && bytes.length < 15 * 1024 * 1024;
+    mailer.notifySubmission({
+      to, template: t, rows, submittedAt: createdAt,
+      viewUrl: `${base}/admin/submissions/${t.id}`,
+      pdfBuffer: attach ? Buffer.from(bytes) : null,
+      pdfName: `${t.title}_${createdAt.slice(0, 19).replace(/[:T]/g, '-')}.pdf`,
+    });
+  }
   res.status(201).json({
     ok: true,
     id: sid,

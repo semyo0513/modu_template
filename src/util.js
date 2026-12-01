@@ -60,6 +60,8 @@ function sanitizeSettings(s = {}) {
     description: str(s.description, 2000),
     thankYou: str(s.thankYou, 500) || '제출이 완료되었습니다. 감사합니다.',
     allowDownload: s.allowDownload !== false,
+    notifyEmails: require('./mailer').parseEmails(s.notifyEmails).join(', '),
+    notifyAttachPdf: s.notifyAttachPdf !== false,
   };
 }
 

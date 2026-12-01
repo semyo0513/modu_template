@@ -27,12 +27,15 @@ const state = {
 };
 const pageEls = []; // { wrap, canvas, overlay }
 
+const appendAll = (el, ...children) => el.append(...children.flat().filter(Boolean));
 const uid = () => Math.random().toString(36).slice(2, 10);
 const byId = (id) => state.fields.find((f) => f.id === id);
 
 // ---------------------------------------------------------------- init
 async function init() {
   state.tpl = await api(`/api/admin/templates/${templateId}`);
+  state.me = await api('/api/me');
+  if (state.me.role === 'super') state.admins = await api('/api/admin/users').catch(() => []);
   state.fields = state.tpl.fields;
   state.settings = state.tpl.settings;
   state.title = state.tpl.title;
@@ -349,7 +352,7 @@ function renderProps() {
   colorDefault.onchange = () => { colorInput.disabled = colorDefault.checked; upd({ color: colorDefault.checked ? '' : colorInput.value }); };
   colorInput.oninput = () => upd({ color: colorInput.value });
 
-  propsEl.append(
+  appendAll(propsEl, 
     h('div', { class: 'section' },
       h('div', { class: 'section-title' }, '선택한 입력칸'),
       h('label', { class: 'field' }, h('span', {}, '종류'), typeSel),
@@ -403,7 +406,7 @@ function renderDocSettings() {
   const link = `${location.origin}/f/${state.tpl.slug}`;
   const fileInput = h('input', { type: 'file', accept: 'application/pdf,image/png,image/jpeg,image/webp', class: 'hidden', onchange: (e) => replaceFile(e.target.files[0]) });
 
-  propsEl.append(
+  appendAll(propsEl, 
     h('div', { class: 'section' },
       h('div', { class: 'section-title' }, '배포'),
       h('p', { style: { margin: '0 0 8px' } }, state.published
@@ -427,6 +430,28 @@ function renderDocSettings() {
       h('label', { class: 'field' }, h('span', {}, '제출 완료 메시지'),
         h('input', { type: 'text', maxlength: 500, value: s.thankYou, oninput: (e) => upd({ thankYou: e.target.value }) })),
       h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.allowDownload, onchange: (e) => upd({ allowDownload: e.target.checked }) }), '제출자가 작성본 PDF를 내려받을 수 있음')),
+    h('div', { class: 'section' },
+      h('div', { class: 'section-title' }, '제출 알림 메일'),
+      !state.me.mailEnabled ? h('div', { class: 'notice' }, '서버에 SMTP 설정이 없어 지금은 메일이 발송되지 않습니다. (README 참고)') : null,
+      h('label', { class: 'field' }, h('span', {}, '받는 사람 (여러 명은 쉼표로 구분, 비우면 보내지 않음)'),
+        h('textarea', { class: 'input', rows: 2, placeholder: 'teacher@school.kr, office@school.kr', oninput: (e) => upd({ notifyEmails: e.target.value }) }, s.notifyEmails || '')),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: s.notifyAttachPdf !== false, onchange: (e) => upd({ notifyAttachPdf: e.target.checked }) }), '작성된 PDF를 첨부')),
+    state.me.role === 'super' && state.admins && state.admins.length > 1 ? h('div', { class: 'section' },
+      h('div', { class: 'section-title' }, '담당 관리자'),
+      (() => {
+        const sel = h('select', {
+          onchange: async (e) => {
+            try {
+              await api(`/api/admin/templates/${templateId}`, { method: 'PUT', json: { ownerId: e.target.value } });
+              state.tpl.ownerId = e.target.value;
+              toast('담당 관리자를 바꿨습니다.');
+            } catch (err) { toast(err.message, true); }
+          },
+        }, state.admins.map((a) => h('option', { value: a.id }, `${a.name || a.username} (${a.username})`)));
+        sel.value = state.tpl.ownerId || '';
+        return sel;
+      })(),
+      h('p', { class: 'muted small' }, '담당 관리자는 이 문서를 편집하고 제출 현황을 볼 수 있습니다.')) : null,
     h('div', { class: 'section' },
       h('div', { class: 'section-title' }, '원본 파일'),
       h('p', { class: 'muted small', style: { marginTop: 0 } }, state.tpl.fileName),

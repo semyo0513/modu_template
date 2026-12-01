@@ -14,7 +14,8 @@
 
 | 구분 | 기능 |
 |---|---|
-| 관리자 | 아이디·비밀번호 로그인 (세션 12시간, 로그인 시도 제한) |
+| 관리자 | 여러 관리자 계정, 최고 관리자/관리자 권한, 내 계정(이름·이메일·비밀번호 변경), 로그인 시도 제한 |
+| 알림 | 제출될 때마다 지정한 이메일로 알림 (입력값 요약 + 작성본 PDF 첨부 선택) |
 | 문서 불러오기 | PDF·PNG·JPG·WEBP 업로드(끌어다 놓기 지원), 구글 드라이브 선택창, 구글 드라이브 공유 링크 |
 | 입력칸 종류 | 텍스트, 여러 줄 텍스트, 날짜(형식 선택·오늘 날짜 자동), 체크박스, 서명 |
 | 편집 | 드래그로 만들기, 끌어서 이동, 모서리로 크기 조절, 방향키 미세 이동, 복제(Ctrl+D), 삭제(Del), 확대/축소, 자동 저장 |
@@ -23,6 +24,7 @@
 | 배포 | 배포/배포 중지, 공유 주소 복사, 미배포 상태 미리보기(관리자만) |
 | 사용자 화면 | 접속 즉시 문서 표시, 모바일 대응, 손가락/마우스 서명(펜 색·되돌리기), 같은 서명 다른 칸에 일괄 적용, 필수 항목 확인 |
 | 제출 결과 | 입력 내용이 합성된 PDF 저장, 제출자 PDF 내려받기(설정), 관리자 제출 현황·CSV(엑셀 호환) |
+| 권한 | 관리자는 자기 문서만, 최고 관리자는 전체 문서 열람·담당자 변경·관리자 계정 관리 |
 | 기타 | 원본 파일 교체(입력칸 유지), 서식 복제, 업로드 파일 형식 검사, 보안 헤더(CSP) |
 
 ## 빠른 시작 (로컬)
@@ -40,14 +42,55 @@ ADMIN_PASSWORD=원하는비밀번호 npm start
 
 > `ADMIN_PASSWORD`를 지정하지 않으면 기본 비밀번호 `changeme`가 사용됩니다. 배포 전 반드시 바꾸세요.
 
+## 관리자 여러 명
+
+- 처음 실행할 때 `ADMIN_USERNAME` / `ADMIN_PASSWORD`로 **최고 관리자** 1명이 만들어집니다. (이 환경변수는 최초 1회만 쓰이고, 이후 비밀번호는 화면에서 바꿉니다.)
+- 최고 관리자는 **[관리자 관리]** 에서 다른 선생님/담당자 계정을 추가하고 아이디·비밀번호를 전달합니다.
+
+| 권한 | 할 수 있는 일 |
+|---|---|
+| 최고 관리자 | 모든 문서 보기·편집, 문서 담당자 변경, 관리자 추가·수정·삭제·비밀번호 재설정 |
+| 관리자 | 자기가 만든 문서만 보기·편집·제출 현황 확인 |
+
+- 관리자를 삭제해도 그 사람의 문서와 제출본은 지워지지 않고, 삭제한 최고 관리자에게 넘어옵니다.
+- 비밀번호를 바꾸면 다른 기기의 로그인은 모두 끊깁니다. 비밀번호를 잊었다면 최고 관리자가 [관리자 관리]에서 재설정합니다.
+- 기존(단일 관리자) 버전에서 업그레이드하면 기존 문서는 최초 최고 관리자에게 자동 배정됩니다.
+
+## 제출 알림 메일
+
+문서가 제출될 때마다 메일을 보냅니다. 받는 사람은 문서 편집 화면 오른쪽 **[제출 알림 메일]** 에서 정하며,
+새 문서를 만들면 만든 관리자의 이메일([내 계정]에서 등록)이 자동으로 들어갑니다. 비워두면 보내지 않습니다.
+
+서버에 SMTP 정보를 환경변수로 넣어야 동작합니다. **Gmail 예시:**
+
+1. 보낼 Gmail 계정에서 [2단계 인증](https://myaccount.google.com/security)을 켭니다.
+2. [앱 비밀번호](https://myaccount.google.com/apppasswords)를 만들어 16자리 비밀번호를 복사합니다.
+3. 환경변수 설정:
+   ```
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=465
+   SMTP_USER=보내는계정@gmail.com
+   SMTP_PASS=앱비밀번호16자리
+   MAIL_FROM=모두의 서식 <보내는계정@gmail.com>
+   APP_URL=https://배포주소
+   ```
+4. [내 계정] → **테스트 메일 보내기**로 확인합니다.
+
+메일 발송이 실패해도 제출은 정상 처리됩니다(서버 로그에 실패 사유가 남습니다).
+학교·기관 메일(네이버 웍스, 다음, Microsoft 365 등)도 해당 서비스의 SMTP 주소·포트를 넣으면 됩니다.
+
 ## 환경변수
 
 `.env.example`을 참고하세요.
 
 | 변수 | 설명 | 기본값 |
 |---|---|---|
-| `ADMIN_USERNAME` | 관리자 아이디 | `admin` |
-| `ADMIN_PASSWORD` | 관리자 비밀번호 | `changeme` |
+| `ADMIN_USERNAME` | 최초 최고 관리자 아이디 | `admin` |
+| `ADMIN_PASSWORD` | 최초 최고 관리자 비밀번호 | `changeme` |
+| `ADMIN_EMAIL` | 최초 최고 관리자 이메일 | – |
+| `APP_URL` | 공개 주소 (알림 메일 링크용) | 요청 주소 |
+| `TZ` | 시간대 | `Asia/Seoul` 권장 |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` / `MAIL_FROM` | 알림 메일 발송 | – (없으면 메일 끔) |
 | `SESSION_SECRET` | 세션·영수증 링크 서명 키 | 자동 생성(`data/.secret`) |
 | `PORT` | 포트 | `3000` |
 | `DATA_DIR` | DB·원본·제출본 저장 폴더 | `./data` |
@@ -79,7 +122,14 @@ ADMIN_PASSWORD=원하는비밀번호 npm start
   docker run -d -p 3000:3000 -v modu-data:/data \
     -e ADMIN_PASSWORD=비밀번호 -e TRUST_PROXY=1 -e COOKIE_SECURE=true modu-template
   ```
-- **Render** — 저장소를 연결하면 `render.yaml`로 서비스와 디스크가 만들어집니다. 대시보드에서 `ADMIN_PASSWORD`만 입력하세요.
+- **Render (추천)** — [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/semyo0513/modu_template)
+  1. [render.com](https://render.com)에 GitHub 계정으로 가입하고, 이 저장소에 대한 접근을 허용합니다. (비공개 저장소이므로 필요)
+  2. 위 버튼을 누르거나 *New → Blueprint* 에서 이 저장소를 고르면 `render.yaml`대로 웹 서비스와 1GB 디스크가 만들어집니다.
+  3. 입력 창에 `ADMIN_PASSWORD`(필수), `ADMIN_EMAIL`, 메일을 쓸 경우 `SMTP_*`, `MAIL_FROM` 을 넣고 *Apply* 를 누릅니다.
+  4. 배포가 끝나면 `https://modu-template-xxxx.onrender.com` 같은 주소가 나옵니다. 이 주소를 `APP_URL` 에 넣고 다시 배포합니다.
+  5. 이후 `main` 브랜치에 push 하면 자동으로 다시 배포됩니다.
+
+  > 영구 디스크는 Render 유료 플랜(Starter 이상, 요금은 Render 요금표 참고)부터 쓸 수 있습니다. 무료 플랜은 재시작 때 업로드·제출 데이터가 사라지므로 운영용으로 쓰지 마세요.
 - **Railway / Fly.io / 개인 서버** — `npm ci && npm start`, 볼륨을 `DATA_DIR`에 연결.
 
 HTTPS 뒤에서 운영할 때는 `TRUST_PROXY=1`, `COOKIE_SECURE=true`를 설정하세요.
@@ -98,9 +148,10 @@ HTTPS 뒤에서 운영할 때는 `TRUST_PROXY=1`, `COOKIE_SECURE=true`를 설정
 ```
 server.js              Express 서버 · API · PDF 생성
 src/db.js              SQLite 스키마와 쿼리
-src/auth.js            관리자 로그인 · 세션 쿠키 · 영수증 토큰
+src/auth.js            관리자 계정(scrypt 해시) · 로그인 · 세션 쿠키 · 권한
+src/mailer.js          제출 알림 메일 (SMTP)
 src/util.js            입력값 검증 · 파일 형식 검사
-public/                화면 (login, admin, editor, fill, submissions)
+public/                화면 (login, admin, editor, fill, submissions, users, account)
 public/static/js/      common(문서 렌더링·글자 그리기) · editor · fill · admin · drive(구글 선택창)
 ```
 

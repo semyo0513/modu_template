@@ -35,7 +35,23 @@ db.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_submissions_template ON submissions(template_id, created_at);
+  CREATE TABLE IF NOT EXISTS admins (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'admin',
+    password_version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    last_login_at TEXT
+  );
 `);
+// migration: templates.owner_id (added in v1.1)
+if (!db.prepare('PRAGMA table_info(templates)').all().some((c) => c.name === 'owner_id')) {
+  db.exec('ALTER TABLE templates ADD COLUMN owner_id TEXT');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_templates_owner ON templates(owner_id)');
 
 const DEFAULT_SETTINGS = {
   fontFamily: 'Noto Sans KR',
@@ -44,6 +60,8 @@ const DEFAULT_SETTINGS = {
   description: '',
   thankYou: '제출이 완료되었습니다. 감사합니다.',
   allowDownload: true,
+  notifyEmails: '',
+  notifyAttachPdf: true,
 };
 
 function rowToTemplate(r) {
@@ -58,6 +76,8 @@ function rowToTemplate(r) {
     fields: JSON.parse(r.fields),
     settings: { ...DEFAULT_SETTINGS, ...JSON.parse(r.settings) },
     published: !!r.published,
+    ownerId: r.owner_id || null,
+    ownerName: r.owner_name ?? undefined,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
     submissionCount: r.submission_count ?? undefined,
@@ -66,13 +86,32 @@ function rowToTemplate(r) {
 
 const q = {
   listTemplates: db.prepare(`
+    SELECT t.*, a.name AS owner_name,
+      (SELECT COUNT(*) FROM submissions s WHERE s.template_id = t.id) AS submission_count
+    FROM templates t LEFT JOIN admins a ON a.id = t.owner_id ORDER BY t.updated_at DESC`),
+  listTemplatesByOwner: db.prepare(`
     SELECT t.*, (SELECT COUNT(*) FROM submissions s WHERE s.template_id = t.id) AS submission_count
-    FROM templates t ORDER BY t.updated_at DESC`),
+    FROM templates t WHERE t.owner_id = ? ORDER BY t.updated_at DESC`),
   getTemplate: db.prepare('SELECT * FROM templates WHERE id = ?'),
   getTemplateBySlug: db.prepare('SELECT * FROM templates WHERE slug = ?'),
   insertTemplate: db.prepare(`INSERT INTO templates
-    (id, title, slug, file_name, file_mime, file_path, fields, settings, published, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 0, ?, ?)`),
+    (id, title, slug, file_name, file_mime, file_path, fields, settings, published, created_at, updated_at, owner_id)
+    VALUES (?, ?, ?, ?, ?, ?, '[]', ?, 0, ?, ?, ?)`),
+  setTemplateOwner: db.prepare('UPDATE templates SET owner_id = ? WHERE id = ?'),
+  claimOrphanTemplates: db.prepare('UPDATE templates SET owner_id = ? WHERE owner_id IS NULL'),
+  // admins
+  countAdmins: db.prepare('SELECT COUNT(*) AS n FROM admins'),
+  listAdmins: db.prepare(`SELECT a.*, (SELECT COUNT(*) FROM templates t WHERE t.owner_id = a.id) AS template_count
+    FROM admins a ORDER BY a.created_at`),
+  getAdmin: db.prepare('SELECT * FROM admins WHERE id = ?'),
+  getAdminByUsername: db.prepare('SELECT * FROM admins WHERE username = ?'),
+  insertAdmin: db.prepare(`INSERT INTO admins (id, username, name, email, password_hash, role, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`),
+  updateAdminProfile: db.prepare('UPDATE admins SET name = ?, email = ?, role = ? WHERE id = ?'),
+  updateAdminPassword: db.prepare('UPDATE admins SET password_hash = ?, password_version = password_version + 1 WHERE id = ?'),
+  touchAdminLogin: db.prepare('UPDATE admins SET last_login_at = ? WHERE id = ?'),
+  deleteAdmin: db.prepare('DELETE FROM admins WHERE id = ?'),
+  countSupers: db.prepare("SELECT COUNT(*) AS n FROM admins WHERE role = 'super'"),
   updateTemplate: db.prepare(`UPDATE templates SET title = ?, fields = ?, settings = ?, published = ?, updated_at = ? WHERE id = ?`),
   updateTemplateFile: db.prepare(`UPDATE templates SET file_name = ?, file_mime = ?, file_path = ?, updated_at = ? WHERE id = ?`),
   deleteTemplate: db.prepare('DELETE FROM templates WHERE id = ?'),
@@ -96,7 +135,22 @@ function rowToSubmission(r) {
   };
 }
 
+function rowToAdmin(r) {
+  if (!r) return null;
+  return {
+    id: r.id,
+    username: r.username,
+    name: r.name,
+    email: r.email,
+    role: r.role,
+    passwordVersion: r.password_version,
+    createdAt: r.created_at,
+    lastLoginAt: r.last_login_at,
+    templateCount: r.template_count ?? undefined,
+  };
+}
+
 module.exports = {
-  db, q, DATA_DIR, FILES_DIR, SUBMISSIONS_DIR, DEFAULT_SETTINGS,
+  db, q, rowToAdmin, DATA_DIR, FILES_DIR, SUBMISSIONS_DIR, DEFAULT_SETTINGS,
   rowToTemplate, rowToSubmission,
 };
