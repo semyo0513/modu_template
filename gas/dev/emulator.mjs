@@ -273,6 +273,7 @@ http.createServer((req, res) => {
     res.end(JSON.stringify(s ? s.list.map((x) => ({ name: x.name, rows: x.rows })) : null));
     return;
   }
+  if (url.pathname === '/__prop') { props.set(url.searchParams.get('k'), url.searchParams.get('v')); res.end('ok'); return; }
   if (url.pathname === '/__owner') { activeUser = url.searchParams.get('on') === '1' ? OWNER : ''; res.end('ok'); return; }
   res.writeHead(404); res.end('not found');
 }).listen(PORT, () => console.log(`[emulator] ${BASE}`));

@@ -59,7 +59,25 @@
 4. 입력칸을 드래그로 만들고 **배포하기** → 나오는 주소(`…/exec?f=xxxx`)를 사용자에게 보냅니다.
 5. 제출되면 알림 메일이 오고, **[제출 현황]** → *구글 시트에서 보기* 로 응답을 확인합니다.
 
-> 주소가 길기 때문에 링크를 보낼 때는 단축 URL이나 QR 코드를 쓰는 것을 권합니다.
+> 주소가 길다면 아래 **6. 짧은 주소 (GitHub Pages)** 를 설정하세요.
+
+### 6. 짧은 주소 (GitHub Pages, 선택)
+
+GitHub Pages는 정적 호스팅이라 앱을 직접 실행할 수는 없지만, **짧은 주소로 Apps Script 웹 앱에 연결**하는 데 쓸 수 있습니다.
+
+| 짧은 주소 | 열리는 화면 |
+|---|---|
+| `https://semyo0513.github.io/modu_template/` | 관리자 화면 |
+| `https://semyo0513.github.io/modu_template/?f=문서코드` | 사용자 작성 화면 |
+
+1. **주소 연결**: 저장소의 [`index.html`](../index.html) → ✏️ 편집 → `var GAS_URL = '';` 따옴표 안에 웹 앱 URL(`https://script.google.com/macros/s/…/exec`)을 넣고 **Commit changes**
+2. **앱이 짧은 주소로 링크를 만들게 하기**: Apps Script 편집기 → 왼쪽 ⚙️ **프로젝트 설정** → 맨 아래 **스크립트 속성** → *스크립트 속성 추가*
+   - 속성: `PUBLIC_URL`
+   - 값: `https://semyo0513.github.io/modu_template/`
+   - **스크립트 속성 저장**
+3. 이제 [배포하기]·[링크 복사]를 누르면 `https://semyo0513.github.io/modu_template/?f=…` 형태의 주소가 나옵니다.
+
+> 저장소가 **공개**여야 무료로 GitHub Pages를 쓸 수 있습니다. 저장소에는 코드만 있고 비밀번호·제출 데이터는 들어 있지 않으므로 공개해도 됩니다. (데이터는 모두 내 구글 드라이브에 있습니다.)
 
 ---
 

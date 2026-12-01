@@ -42,6 +42,7 @@ function doGet(e) {
   var boot = {
     path: path,
     base: ScriptApp.getService().getUrl(),
+    formBase: shortUrlBase_(),
     pdfjsBase: PDFJS_BASE,
     pdfLibUrl: PDFLIB_URL,
     ownerToken: name !== 'fill' ? ownerAutoLogin_() : null,
@@ -51,6 +52,16 @@ function doGet(e) {
     .setTitle(title)
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+/**
+ * Optional short address for share links, e.g. GitHub Pages: https://<id>.github.io/modu_template/
+ * Set it in the editor: Project Settings → Script properties → PUBLIC_URL.
+ */
+function shortUrlBase_() {
+  var u = String(props_().getProperty('PUBLIC_URL') || '').trim();
+  if (!/^https:\/\/[^\s?#]+$/.test(u)) return null;
+  return u.replace(/\/?$/, '/');
 }
 
 /** HTML files: from the project, or embedded (single-file build: gas/bundle/Code.gs). */
